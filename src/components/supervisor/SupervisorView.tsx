@@ -14,6 +14,11 @@ import {
   Database,
   ArrowRightLeft,
   ClipboardCheck,
+  Copy,
+  Check,
+  MessageCircle,
+  ExternalLink,
+  X,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -32,6 +37,10 @@ import {
   isTransferredInAcceptedForSession,
   isTransferredOutAcceptedForSession,
 } from '../../utils/transferHelpers';
+import {
+  copyTextReliable,
+  formatSupervisorZaloSummary,
+} from '../../utils/zaloReportFormatter';
 
 interface Props {
   routes: Route[];
@@ -88,6 +97,8 @@ export const SupervisorView: React.FC<Props> = ({
     defaultSupervisorName || 'Cô Nguyễn Bích Thủy (Ban Giám Sát Cổng)'
   );
   const [isLocking, setIsLocking] = useState(false);
+  const [supervisorZaloCopied, setSupervisorZaloCopied] = useState(false);
+  const [includeSupervisorTotals, setIncludeSupervisorTotals] = useState(false);
   const [syncStatus, setSyncStatus] = useState<{
     type: 'success' | 'error' | 'info';
     message: string;
@@ -185,6 +196,53 @@ export const SupervisorView: React.FC<Props> = ({
   const getNowTime = () => {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  };
+
+  const lockedRoutesCount = routes.filter((r) =>
+    activeSessionType === 'morning'
+      ? Boolean(sessionStates[r.id]?.morningLocked)
+      : Boolean(sessionStates[r.id]?.afternoonLocked)
+  ).length;
+
+  const totalFleetRiding = routes.reduce((sum, r) => {
+    const rNative = students.filter((s) => s.routeId === r.id);
+    const rIncoming = students.filter(
+      (s) =>
+        s.routeId !== r.id &&
+        isTransferredInAcceptedForSession(records[s.id], r.id, activeSessionType)
+    );
+    const rRiders = [
+      ...rNative.filter(
+        (s) => !isTransferredOutAcceptedForSession(records[s.id], r.id, activeSessionType)
+      ),
+      ...rIncoming,
+    ];
+    const count =
+      activeSessionType === 'morning'
+        ? rRiders.filter((s) => records[s.id]?.morningPickupStatus === 'boarded').length
+        : rRiders.filter((s) => records[s.id]?.afternoonBoardStatus === 'boarded').length;
+    return sum + count;
+  }, 0);
+
+  const supervisorZaloText = formatSupervisorZaloSummary(
+    todayDate,
+    activeSessionType,
+    totalFleetRiding,
+    includeSupervisorTotals
+      ? {
+          lockedRoutes: lockedRoutesCount,
+          totalRoutes: routes.length,
+        }
+      : undefined
+  );
+
+  const handleCopySupervisorZalo = async () => {
+    const ok = await copyTextReliable(supervisorZaloText);
+    if (ok) {
+      playSound('success');
+      setSupervisorZaloCopied(true);
+      setTimeout(() => setSupervisorZaloCopied(false), 3000);
+    }
   };
 
   // Verification actions
@@ -360,7 +418,7 @@ export const SupervisorView: React.FC<Props> = ({
     });
 
     if (syncedSheet || !sheetsConfig.webhookUrl || sheetsConfig.autoSync === false) {
-      setTimeout(() => setSyncStatus(null), 6000);
+      setTimeout(() => setSyncStatus(null), 12000);
     }
     setIsLocking(false);
   };
@@ -623,9 +681,9 @@ export const SupervisorView: React.FC<Props> = ({
               : 'bg-emerald-50 text-emerald-900 border-emerald-300'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
             <Database
-              className={`w-4 h-4 shrink-0 ${
+              className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
                 syncStatus.type === 'error'
                   ? 'text-rose-600'
                   : syncStatus.type === 'info'
@@ -633,16 +691,52 @@ export const SupervisorView: React.FC<Props> = ({
                   : 'text-emerald-600'
               }`}
             />
-            <span>{syncStatus.message}</span>
+            <div className="space-y-0.5 min-w-0">
+              <div>{syncStatus.message}</div>
+              {syncStatus.type === 'success' && (
+                <div className="text-[11px] font-semibold text-sky-800">
+                  Mẫu gửi Zalo: <span className="font-extrabold">{supervisorZaloText}</span>
+                </div>
+              )}
+            </div>
           </div>
-          {syncStatus.type === 'error' && (
+          <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+            {syncStatus.type === 'success' && (
+              <button
+                type="button"
+                onClick={handleCopySupervisorZalo}
+                className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 whitespace-nowrap transition-colors"
+              >
+                {supervisorZaloCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Đã copy Zalo!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy gửi Zalo</span>
+                  </>
+                )}
+              </button>
+            )}
+            {syncStatus.type === 'error' && (
+              <button
+                onClick={onOpenSheetsModal}
+                className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold shrink-0"
+              >
+                Kiểm tra Google Sheet
+              </button>
+            )}
             <button
-              onClick={onOpenSheetsModal}
-              className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[11px] font-bold shrink-0"
+              type="button"
+              onClick={() => setSyncStatus(null)}
+              className="p-1 rounded-lg hover:bg-black/5 text-slate-500"
+              title="Đóng"
             >
-              Kiểm tra Google Sheet
+              <X className="w-4 h-4" />
             </button>
-          )}
+          </div>
         </div>
       )}
 
@@ -977,6 +1071,81 @@ export const SupervisorView: React.FC<Props> = ({
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* 1-Tap Copy Tin Nhắn Giám Sát Gửi Nhóm Chung Zalo */}
+        <div className="px-3.5 py-3 bg-sky-50/90 border-t border-sky-200 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-sky-900">
+                <MessageCircle className="w-4 h-4 text-sky-600 shrink-0" />
+                <span>
+                  Tin nhắn Giám sát báo nhóm chung Zalo (
+                  {activeSessionType === 'morning' ? 'Chiều đón sáng vào trường' : 'Chiều về bàn giao'}):
+                </span>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                  lockedRoutesCount === routes.length && routes.length > 0
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : 'bg-amber-100 text-amber-800 border border-amber-200'
+                }`}
+              >
+                Đã chốt {lockedRoutesCount}/{routes.length} xe
+              </span>
+            </div>
+
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={includeSupervisorTotals}
+                onChange={(e) => setIncludeSupervisorTotals(e.target.checked)}
+                className="w-3.5 h-3.5 accent-sky-600 rounded"
+              />
+              <span>Kèm số xe đã chốt</span>
+            </label>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="flex-1 px-3 py-2 bg-white border border-sky-200 rounded-xl text-xs sm:text-sm font-bold text-slate-900 select-all break-words">
+              {supervisorZaloText}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopySupervisorZalo}
+                className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs whitespace-nowrap active:scale-95 ${
+                  supervisorZaloCopied
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-sky-600 hover:bg-sky-700 text-white'
+                }`}
+              >
+                {supervisorZaloCopied ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Đã copy! Dán vào Zalo</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>Copy gửi nhóm Zalo</span>
+                  </>
+                )}
+              </button>
+
+              <a
+                href="https://zalo.me"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 bg-white hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                title="Mở Zalo để dán tin nhắn vào nhóm chung"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Mở Zalo</span>
+              </a>
+            </div>
+          </div>
         </div>
 
         {/* Compact Bottom Chốt Sổ & Commit to Database Action Footer */}

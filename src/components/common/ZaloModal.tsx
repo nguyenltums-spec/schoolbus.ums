@@ -25,6 +25,7 @@ import {
   ZaloDeliveryLog,
 } from '../../types';
 import { sortRoutesByOrder } from '../../utils/routeSort';
+import { formatRouteZaloSummary } from '../../utils/zaloReportFormatter';
 import {
   fetchZaloServerStatus,
   sendZaloNotificationViaServer,
@@ -206,8 +207,25 @@ export const ZaloModal: React.FC<Props> = ({
 
   if (!isOpen) return null;
 
-  const applyTemplate = (kind: 'attendance' | 'arrival' | 'absent') => {
+  const applyTemplate = (kind: 'short_zalo' | 'attendance' | 'arrival' | 'absent') => {
     const route = sortedRoutes.find((r) => r.id === selectedRouteFilter) || sortedRoutes[0];
+    if (kind === 'short_zalo') {
+      const targetRoutes =
+        selectedRouteFilter === 'all'
+          ? sortedRoutes
+          : sortedRoutes.filter((r) => r.id === selectedRouteFilter);
+      const lines = targetRoutes.map((r) =>
+        formatRouteZaloSummary({
+          route: r,
+          students,
+          records,
+          sessionType: activeSessionType,
+        })
+      );
+      setMsgTitle('');
+      setMsgBody(lines.join('\n'));
+      return;
+    }
     if (kind === 'attendance') {
       const s = buildSummaryMessage(selectedRouteFilter);
       setMsgTitle(s.title);
@@ -259,8 +277,33 @@ export const ZaloModal: React.FC<Props> = ({
 
   const handleCopyMessage = async () => {
     if (!fullFormattedText) return;
+    let copiedOk = false;
     try {
-      await navigator.clipboard.writeText(fullFormattedText);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(fullFormattedText);
+        copiedOk = true;
+      }
+    } catch {
+      copiedOk = false;
+    }
+
+    if (!copiedOk) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = fullFormattedText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copiedOk = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copiedOk = false;
+      }
+    }
+
+    if (copiedOk) {
       setCopiedFlag(true);
       setTimeout(() => setCopiedFlag(false), 2500);
       onAddZaloLog({
@@ -273,7 +316,7 @@ export const ZaloModal: React.FC<Props> = ({
         ok: true,
         detail: 'Đã sao chép nội dung vào bộ nhớ tạm để dán vào Zalo.',
       });
-    } catch {
+    } else {
       setSendFeedback({
         ok: false,
         text: 'Trình duyệt không cho phép sao chép tự động. Vui lòng bôi đen nội dung và nhấn Ctrl+C.',
@@ -461,10 +504,17 @@ export const ZaloModal: React.FC<Props> = ({
                   </span>
                   <button
                     type="button"
+                    onClick={() => applyTemplate('short_zalo')}
+                    className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs font-bold border border-sky-300 transition-colors"
+                  >
+                    Tin ngắn nhóm Zalo (Xe: Đi/Về)
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => applyTemplate('attendance')}
                     className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold border border-blue-200 transition-colors"
                   >
-                    Báo cáo điểm danh
+                    Báo cáo chi tiết
                   </button>
                   <button
                     type="button"

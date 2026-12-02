@@ -21,6 +21,9 @@ import {
   Lock,
   ChevronDown,
   Info,
+  Copy,
+  MessageCircle,
+  ExternalLink,
 } from 'lucide-react';
 import {
   Route,
@@ -37,6 +40,11 @@ import {
   getSessionTransfer,
   isTransferredOutAcceptedForSession,
 } from '../../utils/transferHelpers';
+import {
+  copyTextReliable,
+  formatDriverDropoffCompleteZalo,
+  formatRouteZaloSummary,
+} from '../../utils/zaloReportFormatter';
 
 interface Props {
   routes: Route[];
@@ -90,6 +98,10 @@ export const DriverView: React.FC<Props> = ({
   const [autoMarkPendingAsBoarded, setAutoMarkPendingAsBoarded] = useState(true);
   const [alsoMarkArrivedAtSchool, setAlsoMarkArrivedAtSchool] = useState(true);
   const [reportBanner, setReportBanner] = useState<string | null>(null);
+  const [reportBannerZaloText, setReportBannerZaloText] = useState<string | null>(null);
+  const [includeZaloNames, setIncludeZaloNames] = useState(false);
+  const [zaloBoxMode, setZaloBoxMode] = useState<'attendance' | 'dropoff_done'>('attendance');
+  const [zaloCopied, setZaloCopied] = useState(false);
 
   // Cross-bus transfer modal state
   const [transferModalStudent, setTransferModalStudent] = useState<Student | null>(null);
@@ -106,6 +118,14 @@ export const DriverView: React.FC<Props> = ({
       setTransferTargetRouteId(otherRoutes[0]?.id || '');
     }
   }, [resolvedRouteId, otherRoutes, transferTargetRouteId]);
+
+  useEffect(() => {
+    if (activeSessionType === 'afternoon' && sessionState?.afternoonDropoffConfirmed) {
+      setZaloBoxMode('dropoff_done');
+    } else {
+      setZaloBoxMode('attendance');
+    }
+  }, [activeSessionType, resolvedRouteId, sessionState?.afternoonDropoffConfirmed]);
 
   if (!resolvedRoute) {
     return (
@@ -234,6 +254,30 @@ export const DriverView: React.FC<Props> = ({
   const getNowTime = () => {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  };
+
+  const zaloAttendanceText = formatRouteZaloSummary({
+    route: currentRoute,
+    students,
+    records,
+    sessionType: activeSessionType,
+    includeStudentNames: includeZaloNames,
+  });
+  const zaloDropoffDoneText = formatDriverDropoffCompleteZalo(currentRoute);
+  const zaloGroupText =
+    activeSessionType === 'afternoon' && zaloBoxMode === 'dropoff_done'
+      ? zaloDropoffDoneText
+      : zaloAttendanceText;
+
+  const handleCopyZaloSummary = async (textOverride?: string) => {
+    const targetText = textOverride || zaloGroupText;
+    if (!targetText) return;
+    const copiedOk = await copyTextReliable(targetText);
+    if (copiedOk) {
+      playSound('success');
+      setZaloCopied(true);
+      setTimeout(() => setZaloCopied(false), 3000);
+    }
   };
 
   // Handle Morning Boarding Actions
@@ -676,12 +720,14 @@ export const DriverView: React.FC<Props> = ({
       );
     }
 
+    setZaloBoxMode('attendance');
+    setReportBannerZaloText(zaloAttendanceText);
     setReportBanner(
       `Đã gửi bảng điểm danh xe ${currentRoute.code} lúc ${timeStr}${
         autoBoardedCount > 0 ? ` (tự động tích Đã lên xe ${autoBoardedCount} em còn lại)` : ''
       } cho Giám sát & Quản trị viên!`
     );
-    setTimeout(() => setReportBanner(null), 6000);
+    setTimeout(() => setReportBanner(null), 10000);
   };
 
   return (
@@ -794,14 +840,39 @@ export const DriverView: React.FC<Props> = ({
       </div>
 
       {reportBanner && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-2xl flex items-center justify-between gap-2 text-xs font-bold shadow-xs">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>{reportBanner}</span>
+        <div className="p-3.5 bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs font-bold shadow-xs">
+          <div className="flex items-start sm:items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5 sm:mt-0" />
+            <div className="space-y-0.5 min-w-0">
+              <div>{reportBanner}</div>
+              <div className="text-[11px] font-semibold text-sky-800">
+                Mẫu gửi nhóm Zalo:{' '}
+                <span className="font-extrabold">{reportBannerZaloText || zaloGroupText}</span>
+              </div>
+            </div>
           </div>
-          <button onClick={() => setReportBanner(null)} className="p-1 text-emerald-700 hover:bg-emerald-100 rounded-lg">
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+            <button
+              type="button"
+              onClick={() => handleCopyZaloSummary(reportBannerZaloText || zaloGroupText)}
+              className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap"
+            >
+              {zaloCopied ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Đã copy Zalo!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy gửi Zalo</span>
+                </>
+              )}
+            </button>
+            <button onClick={() => setReportBanner(null)} className="p-1 text-emerald-700 hover:bg-emerald-100 rounded-lg">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1294,6 +1365,100 @@ export const DriverView: React.FC<Props> = ({
           <div>
             <span className="font-extrabold text-emerald-900">Ghi chú:</span> Mặc định tất cả học sinh trên xe đều đã lên xe. Chỉ cần đổi sang{' '}
             <strong>Vắng</strong> hoặc <strong>Đi nhờ</strong> nếu có thay đổi, sau đó bấm <strong>Gửi Điểm Danh</strong>.
+          </div>
+        </div>
+
+        {/* 1-Tap Copy Tin Nhắn Gửi Nhóm Chung Zalo */}
+        <div className="px-3.5 py-3 bg-sky-50/90 border-t border-sky-200 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-sky-900">
+                <MessageCircle className="w-4 h-4 text-sky-600 shrink-0" />
+                <span>
+                  Tin nhắn báo nhóm chung Zalo ({activeSessionType === 'morning' ? 'Ca Sáng' : 'Ca Chiều'}):
+                </span>
+              </div>
+
+              {activeSessionType === 'afternoon' && (
+                <div className="inline-flex p-0.5 bg-sky-100 rounded-lg border border-sky-200 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setZaloBoxMode('attendance')}
+                    className={`px-2 py-0.5 rounded-md transition-colors ${
+                      zaloBoxMode === 'attendance'
+                        ? 'bg-white text-sky-800 shadow-xs'
+                        : 'text-sky-700 hover:text-sky-950'
+                    }`}
+                  >
+                    Báo lên xe về
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZaloBoxMode('dropoff_done')}
+                    className={`px-2 py-0.5 rounded-md transition-colors ${
+                      zaloBoxMode === 'dropoff_done'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-sky-700 hover:text-sky-950'
+                    }`}
+                  >
+                    Xác nhận đã trả hết
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {!(activeSessionType === 'afternoon' && zaloBoxMode === 'dropoff_done') && (
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeZaloNames}
+                  onChange={(e) => setIncludeZaloNames(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-sky-600 rounded"
+                />
+                <span>Kèm tên HS vắng</span>
+              </label>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="flex-1 px-3 py-2 bg-white border border-sky-200 rounded-xl text-xs sm:text-sm font-bold text-slate-900 select-all break-words">
+              {zaloGroupText}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleCopyZaloSummary()}
+                className={`flex-1 sm:flex-initial px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all shadow-xs whitespace-nowrap active:scale-95 ${
+                  zaloCopied
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-sky-600 hover:bg-sky-700 text-white'
+                }`}
+              >
+                {zaloCopied ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Đã copy! Dán vào Zalo</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>Copy gửi nhóm Zalo</span>
+                  </>
+                )}
+              </button>
+
+              <a
+                href="https://zalo.me"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 bg-white hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                title="Mở Zalo để dán tin nhắn vào nhóm chung"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Mở Zalo</span>
+              </a>
+            </div>
           </div>
         </div>
 
@@ -1808,8 +1973,10 @@ export const DriverView: React.FC<Props> = ({
                   );
 
                   setShowConfirmDropoffAllModal(false);
+                  setZaloBoxMode('dropoff_done');
+                  setReportBannerZaloText(zaloDropoffDoneText);
                   setReportBanner(`Đã xác nhận trả hết học sinh xe ${currentRoute.code} lúc ${timeStr} và đồng bộ lên Quản trị & Giám sát!`);
-                  setTimeout(() => setReportBanner(null), 6000);
+                  setTimeout(() => setReportBanner(null), 10000);
                 }}
                 className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md"
               >
